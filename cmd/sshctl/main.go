@@ -85,7 +85,7 @@ func initData() error {
 		return err
 	}
 	defer clear(password)
-	if err = writePasswordHash(password); err != nil {
+	if err = setPassword(password); err != nil {
 		return err
 	}
 	_, err = fmt.Printf("Initial SSH password: %s\n", password)

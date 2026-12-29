@@ -1,6 +1,6 @@
 id=dropbear-ksu
 name=Dropbear SSH Server
-version=v2.0.1
-versionCode=20001
+version=v2.0.2
+versionCode=20002
 author=2erTwo6
 description=SSH, SFTP, SCP and TCP forwarding for arm64 Android. Manage with sshctl or the module action. Magisk / KernelSU / APatch.

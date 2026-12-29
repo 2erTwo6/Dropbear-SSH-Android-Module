@@ -26,7 +26,10 @@ case "$result" in
         ui_print "- Save the initial password now. Change it with sshctl passwd."
         ui_print "- Do not share the installation log."
         ;;
-    *) ui_print "- Keeping existing SSH settings and credentials." ;;
+    *)
+        ui_print "- Keeping existing SSH settings and credentials."
+        ui_print "- Still using the 8-character v2.0.1 password? Run sshctl passwd before reboot."
+        ;;
 esac
 ui_print "- After reboot, as root use /data/adb/modules/dropbear-ksu/bin/sshctl"
 printf '%s\n' "$result" | while IFS= read -r line; do

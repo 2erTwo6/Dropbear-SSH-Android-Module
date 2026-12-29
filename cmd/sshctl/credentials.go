@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	hostKey      = "dropbear_ed25519_host_key"
-	keysFile     = "authorized_keys"
-	passwordFile = "password.hash"
+	hostKey          = "dropbear_ed25519_host_key"
+	keysFile         = "authorized_keys"
+	passwordFile     = "password.hash"
+	minPasswordBytes = 12
 )
 
 // Read terminal input twice with echo off. Pipelines supply exactly one line.
@@ -48,7 +49,7 @@ func readPassword() ([]byte, error) {
 	return b, nil
 }
 
-// Rejection sampling keeps all eight-character passwords that meet the
+// Rejection sampling keeps all generated passwords that meet the
 // four character-class requirements equally likely, with no fixed positions.
 func initialPassword() ([]byte, error) {
 	const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -57,7 +58,7 @@ func initialPassword() ([]byte, error) {
 	const symbols = "!@#$^&*+-_=?.,:~"
 	const alphabet = upper + lower + digits + symbols
 	limit := big.NewInt(int64(len(alphabet)))
-	p := make([]byte, 8)
+	p := make([]byte, minPasswordBytes)
 	for {
 		for i := range p {
 			n, err := rand.Int(rand.Reader, limit)
@@ -73,15 +74,11 @@ func initialPassword() ([]byte, error) {
 	}
 }
 
+// Callers clear p after any one-time installer output.
 func setPassword(p []byte) error {
-	defer clear(p)
-	if len(p) < 12 || len(p) > 100 || bytes.ContainsAny(p, "\x00\r\n") || len(bytes.TrimSpace(p)) == 0 {
-		return errors.New("use 12–100 bytes, no line breaks or NUL")
+	if len(p) < minPasswordBytes || len(p) > 100 || bytes.ContainsAny(p, "\x00\r\n") || len(bytes.TrimSpace(p)) == 0 {
+		return fmt.Errorf("use %d–100 bytes, no line breaks or NUL", minPasswordBytes)
 	}
-	return writePasswordHash(p)
-}
-
-func writePasswordHash(p []byte) error {
 	// Keep DBA1 parameters in sync with verify_password in the Dropbear patch.
 	salt := make([]byte, 16)
 	rand.Read(salt)

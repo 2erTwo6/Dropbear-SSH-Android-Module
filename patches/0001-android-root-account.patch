@@ -302,7 +302,7 @@
 -		passwdcrypt = ses.authstate.pw_passwd;
 -		testcrypt = crypt(password, passwdcrypt);
 -	}
-+	if (valid_user && passwordlen >= 8 && passwordlen <= DROPBEAR_MAX_PASSWORD_LEN)
++	if (valid_user && passwordlen >= 12 && passwordlen <= DROPBEAR_MAX_PASSWORD_LEN)
 +		verified = verify_password(password, passwordlen);
  	m_burn(password, passwordlen);
  	m_free(password);

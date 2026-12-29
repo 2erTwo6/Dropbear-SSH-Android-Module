@@ -2,11 +2,11 @@
 
 在已获得 root 权限的 arm64 Android 上运行 Dropbear。支持交互终端、远程命令、SFTP、两种 SCP 协议和 SSH TCP 端口转发。模块使用 `skip_mount`，不修改系统分区，也不要求关闭 SELinux。
 
-**所有成功的登录都获得 root 权限。** 全新安装会生成独立的 8 位随机初始密码，默认允许密码或公钥登录。重启后自动监听 `127.0.0.1:2222`，关闭所有转发。覆盖升级沿用已有认证设置，不会重新生成或显示密码。
+**所有成功的登录都获得 root 权限。** 全新安装会生成独立的 12 位随机初始密码，默认允许密码或公钥登录。重启后自动监听 `127.0.0.1:2222`，关闭所有转发。覆盖升级沿用已有认证设置，不会重新生成或显示密码。
 
 ## 安装
 
-要求 arm64、Android 6.0（API 23）或更高版本，以及支持模块的 root 管理器。使用管理器的“从本地安装”选择 `dropbear-ksu-v2.0.1-arm64.zip`，安装完成后重启。使用管理器安装包，无需刷入 recovery。
+要求 arm64、Android 6.0（API 23）或更高版本，以及支持模块的 root 管理器。使用管理器的“从本地安装”选择 `dropbear-ksu-v2.0.2-arm64.zip`，安装完成后重启。使用管理器安装包，无需刷入 recovery。
 
 | 管理器 | 启停与配置 |
 | --- | --- |
@@ -20,7 +20,7 @@
 
 ### 使用初始密码
 
-全新安装时，在管理器的安装输出中找到 `Initial SSH password`。请记下这 8 个字符，区分大小写。密码由系统安全随机源生成，包含大写字母、小写字母、数字和符号。模块只保存加盐摘要。管理器可能保留安装日志，请勿分享日志或截图。
+全新安装时，在管理器的安装输出中找到 `Initial SSH password`。请记下这 12 个字符，区分大小写。密码由系统安全随机源生成，包含大写字母、小写字母、数字和符号。模块只保存加盐摘要。管理器可能保留安装日志，请勿分享日志或截图。
 
 手机重启后，通过已获授权的 USB 调试连接，在电脑上执行以下命令。确认客户端提示的指纹与安装界面上的 `Host key` 一致，再输入初始密码。
 
@@ -141,7 +141,9 @@ SFTP 起始目录为 `/sdcard`，可访问的文件仍受系统策略约束。�
 - 凭据和配置位于 `/data/adb/dropbear-ksu`（0700），敏感文件权限为 0600。密码文件 `password.hash` 包含 DBA1 标识、16 字节随机盐和 32 字节 Argon2id 摘要，参数为 19 MiB、2 次迭代、并行度 1，参考 [OWASP 密码存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)。服务无需系统的 passwd、shadow 或 PAM。
 - 若手工编辑导致配置损坏，请修复 `/data/adb/dropbear-ksu/config` 并执行 `check`。配置只按键值读取，不执行 shell 代码。未知项、重复项和无效值会阻止启动。
 
-## 从 1.x 升级与卸载
+## 升级与卸载
+
+**从 v2.0.1 升级时**，如果还在用该版本生成的 8 位初始密码，请先在手机 root 终端执行 `/data/adb/modules/dropbear-ksu/bin/sshctl passwd` 设置至少 12 字节的密码。v2.0.2 起服务端拒绝不足 12 字节的密码。已升级的设备也可在本机用同一命令重设。
 
 保持模块 ID `dropbear-ksu` 和原数据目录。升级保留配置、授权公钥和 Ed25519 主机密钥。旧的 `ALLOW_PORT_FORWARDING` 自动映射到两个方向，新选项默认禁用外部反向监听。第一次执行 `set` 时重新写入新版配置。之前开放的监听地址也会保留，请检查。
 
@@ -162,7 +164,7 @@ python3 tests/integration.py
 export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
 ./build.sh
 ./package.sh
-unzip -t dropbear-ksu-v2.0.1-arm64.zip
+unzip -t dropbear-ksu-v2.0.2-arm64.zip
 ```
 
 本机版仅用于测试，SSH 用户名 `root` 映射到当前测试进程的 UID，监听回环随机端口。Android 包使用 arm64 API 23 的 PIE 二进制。构建不会从个人工作区复制上游源码或打包运行时密钥。

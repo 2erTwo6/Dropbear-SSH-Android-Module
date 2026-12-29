@@ -10,7 +10,7 @@ cat >"$MODPATH/bin/sshctl" <<'STUB'
 echo "called $*"
 if [ "$1" = init ] && [ "${FRESH:-}" = yes ]; then
     echo "Host key: SHA256:test"
-    printf '%s\n' 'Initial SSH password: A3j$k!9?'
+    printf '%s\n' 'Initial SSH password: A3j$k!9?bT7+'
 fi
 STUB
 chmod +x "$MODPATH/bin/sshctl"
@@ -36,7 +36,7 @@ for manager in Magisk KernelSU APatch; do
     grep -q 'called init' <<<"$result"
     grep -q 'Keeping existing' <<<"$result"
     result=$(simulate FRESH=yes "${flags[@]}")
-    grep -Fqx -- '- Initial SSH password: A3j$k!9?' <<<"$result"
+    grep -Fqx -- '- Initial SSH password: A3j$k!9?bT7+' <<<"$result"
     grep -q 'root@127.0.0.1 port 2222' <<<"$result"
 done
 if simulate 2>/dev/null || simulate KSU=true ARCH=x64 2>/dev/null || simulate APATCH=true API=22 2>/dev/null; then

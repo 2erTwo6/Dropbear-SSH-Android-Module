@@ -71,7 +71,7 @@ def tunnel(client, flag, target):
 def suite(tmp):
     p = port()
     output = ctl("init")
-    [initial] = re.findall(rb"^Initial SSH password: (\S{8})$", output, re.M)
+    [initial] = re.findall(rb"^Initial SSH password: (\S{12})$", output, re.M)
     assert all(re.search(pattern, initial) for pattern in (rb"[A-Z]", rb"[a-z]", rb"[0-9]", rb"[^a-zA-Z0-9]"))
     assert not status()["Keys"] and status()["PasswordSet"]
     assert status()["Config"]["AUTH_MODE"] == "any"
@@ -90,11 +90,15 @@ def suite(tmp):
         "-oStrictHostKeyChecking=accept-new", f"-oUserKnownHostsFile={tmp}/known",
         "-p", str(p), "root@127.0.0.1", "true", env=dict(env, TEST_SECRET=initial.decode()))
     assert initial not in ctl("log")
+    ctl("passwd", stdin=initial[:11], ok=False)
+    assert (data / "password.hash").read_bytes() == original
+    ctl("passwd", stdin=initial)
+    assert (data / "password.hash").read_bytes() != original
     ctl("stop")
     ctl("passwd-clear")
     assert b"Initial SSH password" not in ctl("init") and not status()["PasswordSet"]
     ctl("start", ok=False)
-    print("PASS  first boot with random 8-character password, repeat init and password removal")
+    print("PASS  first boot with random 12-character password, repeat init and password removal")
     ctl("passwd", stdin=b"short", ok=False)
     ctl("key-add", stdin=b"garbage", ok=False)
     key = tmp / "client"
