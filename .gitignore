@@ -1,5 +1,5 @@
 build/
-sftp-server/go.sum
 dropbear-ksu-v*.zip
 build-output*.log
 
+dropbear-ksu-v*.zip.sha256

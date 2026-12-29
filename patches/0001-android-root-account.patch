@@ -1,51 +1,334 @@
-diff --git a/src/common-session.c b/src/common-session.c
-index 89d88ac..d5a1d7c 100644
 --- a/src/common-session.c
 +++ b/src/common-session.c
-@@ -654,6 +654,27 @@ const char* get_user_shell() {
+@@ -654,46 +654,19 @@
+ 	}
  }
  void fill_passwd(const char* username) {
- 	struct passwd *pw = NULL;
+-	struct passwd *pw = NULL;
+-	if (ses.authstate.pw_name)
+-		m_free(ses.authstate.pw_name);
+-	if (ses.authstate.pw_dir)
+-		m_free(ses.authstate.pw_dir);
+-	if (ses.authstate.pw_shell)
+-		m_free(ses.authstate.pw_shell);
+-	if (ses.authstate.pw_passwd)
+-		m_free(ses.authstate.pw_passwd);
+-
+-	pw = getpwnam(username);
+-	if (!pw) {
++	/* One account only. Never consult Android's synthetic user database. */
++	if (strcmp(username, "root") != 0)
+ 		return;
+-	}
+-	ses.authstate.pw_uid = pw->pw_uid;
+-	ses.authstate.pw_gid = pw->pw_gid;
+-	ses.authstate.pw_name = m_strdup(pw->pw_name);
+-	ses.authstate.pw_dir = m_strdup(pw->pw_dir);
+-	ses.authstate.pw_shell = m_strdup(pw->pw_shell);
+-	{
+-		char *passwd_crypt = pw->pw_passwd;
+-#ifdef HAVE_SHADOW_H
+-		/* "x" for the passwd crypt indicates shadow should be used */
+-		if (pw->pw_passwd && strcmp(pw->pw_passwd, "x") == 0) {
+-			/* get the shadow password */
+-			struct spwd *spasswd = getspnam(ses.authstate.pw_name);
+-			if (spasswd && spasswd->sp_pwdp) {
+-				passwd_crypt = spasswd->sp_pwdp;
+-			} else {
+-				/* Fail if missing in /etc/shadow */
+-				passwd_crypt = "!!";
+-			}
+-		}
+-#endif
+-		if (!passwd_crypt) {
+-			/* android supposedly returns NULL */
+-			passwd_crypt = "!!";
+-		}
+-		ses.authstate.pw_passwd = m_strdup(passwd_crypt);
+-	}
 +#ifdef __ANDROID__
-+	/* Android has no conventional root passwd entry. This build is a
-+	 * dedicated, key-only root service with its state under /data/adb. */
-+	if (strcmp(username, "root") == 0) {
-+		if (ses.authstate.pw_name)
-+			m_free(ses.authstate.pw_name);
-+		if (ses.authstate.pw_dir)
-+			m_free(ses.authstate.pw_dir);
-+		if (ses.authstate.pw_shell)
-+			m_free(ses.authstate.pw_shell);
-+		if (ses.authstate.pw_passwd)
-+			m_free(ses.authstate.pw_passwd);
-+		ses.authstate.pw_uid = 0;
-+		ses.authstate.pw_gid = 0;
-+		ses.authstate.pw_name = m_strdup("root");
-+		ses.authstate.pw_dir = m_strdup(ANDROID_ROOT_HOME);
-+		ses.authstate.pw_shell = m_strdup("/system/bin/sh");
-+		ses.authstate.pw_passwd = m_strdup("!!");
++	if (getuid() != 0 || geteuid() != 0)
 +		return;
-+	}
 +#endif
- 	if (ses.authstate.pw_name)
- 		m_free(ses.authstate.pw_name);
- 	if (ses.authstate.pw_dir)
-
-diff --git a/src/svr-auth.c b/src/svr-auth.c
-index 667e4b2..b4a4543 100644
++	ses.authstate.pw_uid = getuid();
++	ses.authstate.pw_gid = getgid();
++	ses.authstate.pw_name = m_strdup("root");
++	ses.authstate.pw_dir = m_strdup(MODULE_HOME);
++	ses.authstate.pw_shell = m_strdup(MODULE_SHELL);
++	ses.authstate.pw_passwd = m_strdup("!!");
+ }
+ 
+ /* Called when channels are modified */
+--- a/src/svr-chansession.c
++++ b/src/svr-chansession.c
+@@ -592,7 +592,7 @@
+ 
+ 	unsigned int termlen;
+ 	char namebuf[65];
+-	struct passwd * pw = NULL;
++	struct passwd pw = {0};
+ 
+ 	TRACE(("enter sessionpty"))
+ 
+@@ -622,10 +622,9 @@
+ 		dropbear_exit("Out of memory"); /* TODO disconnect */
+ 	}
+ 
+-	pw = getpwnam(ses.authstate.pw_name);
+-	if (!pw)
+-		dropbear_exit("getpwnam failed after succeeding previously");
+-	pty_setowner(pw, chansess->tty);
++	pw.pw_uid = ses.authstate.pw_uid;
++	pw.pw_gid = ses.authstate.pw_gid;
++	pty_setowner(&pw, chansess->tty);
+ 
+ 	/* Set up the rows/col counts */
+ 	sessionwinchange(chansess);
 --- a/src/svr-auth.c
 +++ b/src/svr-auth.c
-@@ -501,6 +501,13 @@ static int utmp_gid(gid_t *ret_gid) {
+@@ -42,7 +42,8 @@
+ void svr_authinitialise() {
+ 	memset(&ses.authstate, 0, sizeof(ses.authstate));
+ #if DROPBEAR_SVR_PUBKEY_AUTH
+-	ses.authstate.authtypes |= AUTH_TYPE_PUBKEY;
++	if (!svr_opts.noauthkey)
++		ses.authstate.authtypes |= AUTH_TYPE_PUBKEY;
+ #endif
+ #if DROPBEAR_SVR_PASSWORD_AUTH || DROPBEAR_SVR_PAM_AUTH
+ 	if (!svr_opts.noauthpass) {
+@@ -143,7 +144,7 @@
+ 	}
+ 	
+ #if DROPBEAR_SVR_PASSWORD_AUTH
+-	if (!svr_opts.noauthpass &&
++	if ((ses.authstate.authtypes & AUTH_TYPE_PASSWORD) && !svr_opts.noauthpass &&
+ 			!(svr_opts.norootpass && ses.authstate.pw_uid == 0) ) {
+ 		/* user wants to try password auth */
+ 		if (methodlen == AUTH_METHOD_PASSWORD_LEN &&
+@@ -156,7 +157,7 @@
+ #endif
+ 
+ #if DROPBEAR_SVR_PAM_AUTH
+-	if (!svr_opts.noauthpass &&
++	if ((ses.authstate.authtypes & AUTH_TYPE_PASSWORD) && !svr_opts.noauthpass &&
+ 			!(svr_opts.norootpass && ses.authstate.pw_uid == 0) ) {
+ 		/* user wants to try password auth */
+ 		if (methodlen == AUTH_METHOD_PASSWORD_LEN &&
+@@ -170,7 +171,8 @@
+ 
+ #if DROPBEAR_SVR_PUBKEY_AUTH
+ 	/* user wants to try pubkey auth */
+-	if (methodlen == AUTH_METHOD_PUBKEY_LEN &&
++	if ((ses.authstate.authtypes & AUTH_TYPE_PUBKEY) &&
++			methodlen == AUTH_METHOD_PUBKEY_LEN &&
+ 			strncmp(methodname, AUTH_METHOD_PUBKEY,
+ 				AUTH_METHOD_PUBKEY_LEN) == 0) {
+ 		svr_auth_pubkey(valid_user);
+@@ -425,7 +427,7 @@
+ 		ses.authstate.failcount++;
+ 	}
+ 
+-	if (ses.authstate.failcount > svr_opts.maxauthtries) {
++	if (ses.authstate.failcount >= svr_opts.maxauthtries) {
+ 		char * userstr;
+ 		/* XXX - send disconnect ? */
+ 		TRACE(("Max auth tries reached, exiting"))
+@@ -501,47 +503,9 @@
  void svr_switch_user(void) {
  	assert(ses.authstate.authdone);
  
-+#ifdef __ANDROID__
-+	/* The dedicated Android account already is UID/GID 0. Avoid initgroups(),
-+	 * which depends on Android's synthetic passwd/group implementation. */
-+	if (ses.authstate.pw_uid == 0 && ses.authstate.pw_gid == 0)
-+		return;
-+#endif
-+
- 	/* We can only change uid/gid as root ... */
- 	if (getuid() == 0) {
+-	/* We can only change uid/gid as root ... */
+-	if (getuid() == 0) {
+-
+-		if ((setgid(ses.authstate.pw_gid) < 0) ||
+-			(initgroups(ses.authstate.pw_name, 
+-						ses.authstate.pw_gid) < 0)) {
+-			dropbear_exit("Error changing user group");
+-		}
+-
+-#if DROPBEAR_SVR_DROP_PRIVS
+-		/* Retain utmp saved group so that wtmp/utmp can be written */
+-		if (utmp_gid(&svr_ses.utmp_gid) == DROPBEAR_SUCCESS) {
+-			/* Set saved gid to utmp so that it can be
+-			 * restored for login_logout() etc. This saved
+-			 * group is cleared by the OS on execve() */
+-			int rc = setresgid(-1, -1, svr_ses.utmp_gid);
+-			if (rc == 0) {
+-				svr_ses.have_utmp_gid = 1;
+-			} else {
+-				/* Will not attempt to switch to utmp gid.
+-				 * login() etc may fail. */
+-				TRACE(("utmp setresgid failed"));
+-			}
+-		}
+-#endif
+-
+-		if (setuid(ses.authstate.pw_uid) < 0) {
+-			dropbear_exit("Error changing user");
+-		}
+-	} else {
+-		/* ... but if the daemon is the same uid as the requested uid, we don't
+-		 * need to */
+-
+-		/* XXX - there is a minor issue here, in that if there are multiple
+-		 * usernames with the same uid, but differing groups, then the
+-		 * differing groups won't be set (as with initgroups()). The solution
+-		 * is for the sysadmin not to give out the UID twice */
+-		if (getuid() != ses.authstate.pw_uid) {
+-			dropbear_exit("Couldn't	change user as non-root");
+-		}
+-	}
++	/* No initgroups() for a synthetic single-account server. */
++	if (getuid() != ses.authstate.pw_uid || getgid() != ses.authstate.pw_gid)
++		dropbear_exit("Unexpected server identity");
+ }
  
+ void svr_raise_gid_utmp(void) {
+--- a/src/runopts.h
++++ b/src/runopts.h
+@@ -102,6 +102,7 @@
+ #endif
+ 
+ 	int noauthpass;
++	int noauthkey;
+ 	int norootpass;
+ 	int allowblankpass;
+ 	int multiauthmethod;
+--- a/src/svr-runopts.c
++++ b/src/svr-runopts.c
+@@ -82,6 +82,7 @@
+ 					"-G		Restrict logins to members of specified group\n"
+ #endif
+ #if DROPBEAR_SVR_PASSWORD_AUTH || DROPBEAR_SVR_PAM_AUTH
++					"-U		Disable public key logins\n"
+ 					"-s		Disable password logins\n"
+ 					"-g		Disable password logins for root\n"
+ 					"-B		Allow blank password logins\n"
+@@ -174,6 +175,7 @@
+ 	svr_opts.restrict_group_gid = 0;
+ #endif
+ 	svr_opts.noauthpass = 0;
++	svr_opts.noauthkey = 0;
+ 	svr_opts.norootpass = 0;
+ 	svr_opts.allowblankpass = 0;
+ 	svr_opts.multiauthmethod = 0;
+@@ -335,6 +337,9 @@
+ 					next = &maxauthtries_arg;
+ 					break;
+ #if DROPBEAR_SVR_PASSWORD_AUTH || DROPBEAR_SVR_PAM_AUTH
++				case 'U':
++					svr_opts.noauthkey = 1;
++					break;
+ 				case 's':
+ 					svr_opts.noauthpass = 1;
+ 					break;
+@@ -490,6 +495,8 @@
+ 		}
+ 	}
+ 
++	if (svr_opts.noauthkey && (svr_opts.multiauthmethod || svr_opts.noauthpass))
++		dropbear_exit("-U incompatible with -s or -t");
+ 	if (svr_opts.multiauthmethod && svr_opts.noauthpass) {
+ 		dropbear_exit("-t and -s are incompatible");
+ 	}
+--- a/src/sysoptions.h
++++ b/src/sysoptions.h
+@@ -346,7 +346,7 @@
+ #error "DROPBEAR_SVR_PAM_AUTH requires PAM headers. Perhaps ./configure --enable-pam ?"
+ #endif
+ 
+-#if DROPBEAR_SVR_PASSWORD_AUTH && !HAVE_CRYPT
++#if DROPBEAR_SVR_PASSWORD_AUTH && !defined(MODULE_HOME) && !defined(HAVE_CRYPT)
+ 	#error "DROPBEAR_SVR_PASSWORD_AUTH requires `crypt()'."
+ #endif
+ 
+--- a/src/svr-authpasswd.c
++++ b/src/svr-authpasswd.c
+@@ -33,25 +33,36 @@
+ 
+ #if DROPBEAR_SVR_PASSWORD_AUTH
+ 
+-/* not constant time when strings are differing lengths. 
+- string content isn't leaked, and crypt hashes are predictable length. */
+-static int constant_time_strcmp(const char* a, const char* b) {
+-	size_t la = strlen(a);
+-	size_t lb = strlen(b);
++#include <argon2.h>
+ 
+-	if (la != lb) {
+-		return 1;
+-	}
+-
+-	return constant_time_memcmp(a, b, la);
++/* DBA1: fixed Argon2id v19 parameters, 16-byte salt, 32-byte digest.
++ * Never let a damaged record control allocation or the cost of verification. */
++static int verify_password(const char *password, unsigned int len) {
++	unsigned char record[52], digest[32];
++	struct stat st;
++	int ok = 0;
++	int fd = open(MODULE_HOME "/password.hash", O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
++	if (fd < 0)
++		return 0;
++	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
++			st.st_uid == geteuid() && !(st.st_mode & 077) &&
++			st.st_size == sizeof(record) &&
++			read(fd, record, sizeof(record)) == sizeof(record) &&
++			memcmp(record, "DBA1", 4) == 0 &&
++			argon2id_hash_raw(2, 19456, 1, password, len, record + 4, 16,
++				digest, sizeof(digest)) == ARGON2_OK)
++		ok = constant_time_memcmp(digest, record + 20, sizeof(digest)) == 0;
++	close(fd);
++	m_burn(record, sizeof(record));
++	m_burn(digest, sizeof(digest));
++	return ok;
+ }
+ 
+ /* Process a password auth request, sending success or failure messages as
+  * appropriate */
+ void svr_auth_password(int valid_user) {
+ 	
+-	char * passwdcrypt = NULL; /* the crypt from /etc/passwd or /etc/shadow */
+-	char * testcrypt = NULL; /* crypt generated from the user's password sent */
++	int verified = 0;
+ 	char * password = NULL;
+ 	unsigned int passwordlen;
+ 	unsigned int changepw;
+@@ -65,11 +76,8 @@
+ 	}
+ 
+ 	password = buf_getstring(ses.payload, &passwordlen);
+-	if (valid_user && passwordlen <= DROPBEAR_MAX_PASSWORD_LEN) {
+-		/* the first bytes of passwdcrypt are the salt */
+-		passwdcrypt = ses.authstate.pw_passwd;
+-		testcrypt = crypt(password, passwdcrypt);
+-	}
++	if (valid_user && passwordlen >= 12 && passwordlen <= DROPBEAR_MAX_PASSWORD_LEN)
++		verified = verify_password(password, passwordlen);
+ 	m_burn(password, passwordlen);
+ 	m_free(password);
+ 
+@@ -89,23 +97,7 @@
+ 		return;
+ 	}
+ 
+-	if (testcrypt == NULL) {
+-		/* crypt() with an invalid salt like "!!" */
+-		dropbear_log(LOG_WARNING, "User account '%s' is locked",
+-				ses.authstate.pw_name);
+-		send_msg_userauth_failure(0, 1);
+-		return;
+-	}
+-
+-	/* check for empty password */
+-	if (passwdcrypt[0] == '\0') {
+-		dropbear_log(LOG_WARNING, "User '%s' has blank password, rejected",
+-				ses.authstate.pw_name);
+-		send_msg_userauth_failure(0, 1);
+-		return;
+-	}
+-
+-	if (constant_time_strcmp(testcrypt, passwdcrypt) == 0) {
++	if (verified) {
+ 		if (svr_opts.multiauthmethod && (ses.authstate.authtypes & ~AUTH_TYPE_PASSWORD)) {
+ 			/* successful password authentication, but extra auth required */
+ 			dropbear_log(LOG_NOTICE,

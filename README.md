@@ -1,334 +1,158 @@
 # Dropbear SSH Server for Android
 
-A lightweight, systemless [KernelSU](https://github.com/tiann/KernelSU) / [APatch](https://github.com/bmax121/APatch) / [FolkPatch](https://github.com/LyraVoid/FolkPatch) module that runs a [Dropbear](https://github.com/mkj/dropbear) SSH server as root (UID 0) on arm64 Android devices.
+在已获得 root 权限的 arm64 Android 上运行 Dropbear。支持交互终端、远程命令、SFTP、两种 SCP 协议和 SSH TCP 端口转发。模块使用 `skip_mount`，不修改系统分区，也不要求关闭 SELinux。
 
-It provides **public-key authentication only**, with SSH (shell), SCP (secure copy), and SFTP (file transfer) support, and does **not** mount or modify the `/system` partition.
+**所有成功的登录都获得 root 权限。** 初次安装只绑定 `127.0.0.1:2222`，仅允许公钥，关闭所有转发。没有可用凭据时不会启动监听。安装程序不会生成客户端私钥，不提供默认密码。
 
----
+## 安装
 
-## Highlights
+要求 arm64、Android 6.0（API 23）或更高版本，以及支持模块的 root 管理器。使用管理器的“从本地安装”选择 `dropbear-ksu-v2.0.0-arm64.zip`，安装完成后重启。使用管理器安装包，无需刷入 recovery。
 
-- **Runs as root (UID 0):** full system access over SSH (subject to Android/SELinux policy).
-- **Secure by default:**
-  - Password authentication is compiled out (`DROPBEAR_SVR_PASSWORD_AUTH = 0`).
-  - Only the Ed25519 client key generated at install time is authorized by default.
-  - Port forwarding is disabled by default.
-- **Full file-transfer suite:** SSH shell, SCP, and a static arm64 SFTP subsystem (`github.com/pkg/sftp`).
-- **Systemless:** installs under `/data/adb/modules/dropbear-ksu`; keeps writable data under `/data/adb/dropbear-ksu`.
-- **KernelSU / APatch / FolkPatch WebUI:** live status, start/stop/restart, key regeneration, listen address/port configuration, and one-click log clearing.
-- **Manager action button:** one-tap start/stop of the SSH service.
+| 管理器 | 启停与配置 |
+| --- | --- |
+| [Magisk](https://topjohnwu.github.io/Magisk/guides.html) | 开机脚本、模块操作按钮（管理器支持时）、root 终端中的 `sshctl` |
+| [KernelSU](https://kernelsu.org/guide/module.html) | 同上，另提供模块 WebUI，启停通过 `ksud module action` 执行 |
+| [APatch](https://apatch.dev/apm-guide.html) | 同上，WebUI 启停通过 `apd module action` 执行 |
 
----
+三种管理器共用一个包。仓库测试覆盖安装脚本模拟、Linux 本机协议测试和 Android 交叉编译。不同 ROM 的 SELinux 策略、管理器 WebUI、后台冻结和重启行为需要在目标设备上验证。
 
-## Compatibility
+## 首次连接
 
-| Requirement | Value |
-| :--- | :--- |
-| Android version | Android 5.0+ (API 21+) |
-| Architecture | arm64 only |
-| Root solution | KernelSU or APatch/FolkPatch |
-| Dropbear source | upstream `mkj/dropbear`, revision `e470317914be7f78791baed62b17578b1c934742` |
-| Android NDK (build only) | r29 (API 23 toolchain) |
-| Go (build only) | 1.25+ |
+### 方法一 · 公钥登录
 
----
+在电脑上执行。已有 SSH 密钥时直接使用对应的 `.pub` 文件。下面示例使用已获手机授权的 ADB，手机上的 root 管理器可能会首次询问是否授权 shell。
 
-## Installation
-
-### 1. Flash the module
-
-1. Download the latest `dropbear-ksu-v*-arm64.zip` from the Releases page.
-2. Flash it with **KernelSU Manager** or **APatch/FolkPatch Manager**.
-3. Reboot the device.
-
-### 2. Choose the listening mode (first install only)
-
-During the first installation the installer asks for the default listen address:
-
-| Key | Listen address | Description |
-| :--- | :--- | :--- |
-| **Vol+** | `0.0.0.0:2222` | Listen on all interfaces (LAN/Wi-Fi accessible) |
-| **Vol-** | `127.0.0.1:2222` | Local device only (safest default) |
-
-> If volume-key detection is unavailable, the installer falls back to the local-only default. The setting is written to `/data/adb/dropbear-ksu/config` and can be changed later via the WebUI or by editing the file.
-
-### 3. Retrieve the generated client private key
-
-On the first install, the installer generates an Ed25519 client key pair and exports the OpenSSH-format private key to:
-
-```text
-/sdcard/Download/dropbear-ksu-client-key
+```sh
+ssh-keygen -t ed25519 -f ~/.ssh/android_dropbear
+adb shell -T "su -c '/data/adb/modules/dropbear-ksu/bin/sshctl key-add'" < ~/.ssh/android_dropbear.pub
+adb shell -T "su -c '/data/adb/modules/dropbear-ksu/bin/sshctl start'"
+adb shell -T "su -c '/data/adb/modules/dropbear-ksu/bin/sshctl status'"
+adb forward tcp:2222 tcp:2222
+ssh -o IdentitiesOnly=yes -i ~/.ssh/android_dropbear -p 2222 root@127.0.0.1
 ```
 
-1. Copy this file to your computer.
-2. **Delete it from `/sdcard/Download` afterwards** — that is a public, world-readable download folder.
+首次连接时，将客户端显示的 SHA256 指纹与 `status` 中的 `HostFingerprint` 核对。断开 USB 转发可用 `adb forward --remove tcp:2222`。
 
-> The matching public key is installed as the only entry in `/data/adb/dropbear-ksu/authorized_keys`.
+使用 WebUI 时，把电脑上的一行 OpenSSH **公钥**粘贴到“授权公钥”，添加后启动服务。支持 Ed25519、RSA、ECDSA 和 OpenSSH 安全密钥。每个客户端使用独立的密钥，可按指纹单独撤销。请保管好电脑上的私钥。
 
----
+### 方法二 · 密码登录
 
-## Connecting
+在手机终端或交互式 `adb shell` 中执行。后续管理示例均假设已进入 root shell，并设置了变量 `ctl`。
 
-Make sure your computer and phone can reach each other over the network (for `0.0.0.0` installs, this usually means the same Wi-Fi/LAN). Replace `PHONE_IP` with the phone's actual IP address.
-
-> **Linux/macOS:** after copying the key to your computer, tighten its permissions first, otherwise OpenSSH will refuse to use it (`UNPROTECTED PRIVATE KEY FILE`):
->
-> ```bash
-> chmod 600 dropbear-ksu-client-key
-> ```
->
-> Windows OpenSSH does not enforce POSIX permissions; just make sure the key file is only readable by your user.
-
-```bash
-# SSH shell (home directory is /data/adb/dropbear-ksu)
-ssh -p 2222 -i dropbear-ksu-client-key root@PHONE_IP
-
-# SFTP file transfer (starts in /sdcard by default)
-sftp -P 2222 -i dropbear-ksu-client-key root@PHONE_IP
-
-# SCP file copy
-scp -P 2222 -i dropbear-ksu-client-key local_file.txt root@PHONE_IP:/data/local/tmp/
+```sh
+su
+ctl=/data/adb/modules/dropbear-ksu/bin/sshctl
+"$ctl" passwd
+"$ctl" set AUTH_MODE=password
+"$ctl" check
+"$ctl" restart
 ```
 
-Notes:
+密码输入两次且不回显。长度为 12–100 字节，请使用独立的随机长密码。密码与 Android 锁屏密码无关。自动化可通过标准输入提供一行密码，禁止把密码作为命令参数。WebUI 只显示是否设置过密码。
 
-- SFTP starts in `/sdcard`, but absolute paths such as `/data/local/tmp` still work if Android/SELinux allows access.
-- OpenSSH SCP clients since 9.0 use the SFTP protocol by default, which is supported by this module. To force the legacy SCP protocol instead of SFTP, add `-O`.
-- If you changed the port in the config, use that port instead of `2222`.
+在电脑上执行 `adb forward tcp:2222 tcp:2222` 和 `ssh -p 2222 root@127.0.0.1`。用密码测试时，可加上 `-o PreferredAuthentications=password`。
 
----
+| AUTH_MODE | 登录条件 |
+| --- | --- |
+| `key` | 仅公钥，默认值 |
+| `password` | 仅密码，即使保留了授权公钥也不能使用它登录 |
+| `any` | 有效公钥或密码任一即可 |
+| `both` | 同一次连接必须同时通过公钥和密码验证 |
 
-## Service Management
+例子中将模式改成 `both` 前，先完成公钥导入和密码设置。切换模式时建议保留本机 root 终端作为恢复入口。
 
-### KernelSU, APatch and FolkPatch Managers
+## 网络与端口映射
 
-- **WebUI:** open the module card / WebUI button. The WebUI offers:
-  - Live status (running state, PID, listen address, port, timeouts, port-forwarding flag, latest daemon log).
-  - Start / stop / restart shortcuts.
-  - Ed25519 **client key regeneration** (backs up the previous keys, installs the new public key into `authorized_keys`, and exports the new OpenSSH private key).
-  - Ed25519 **server host-key regeneration** (backs up the previous host key and restarts Dropbear if running).
-  - **Listen address / port configuration** (edits `/data/adb/dropbear-ksu/config`; restarts Dropbear if running).
-  - **One-click log clearing** (empties `dropbear.log` and the rotated `dropbear.log.1`).
-- **Action button:** toggles the SSH service on/off.
+设置监听地址、SSH 端口和开机启动。请换成手机实际持有的 IP。指定 Wi-Fi 地址时，如果开机时地址尚未分配，需联网后手动启动。
 
-> **Why WebUI start/stop goes through the manager CLI:** Android freezes a
-> cached manager app and every process in its cgroup. A daemon started
-> directly by the WebUI shell would inherit that cgroup and stop responding
-> when the manager is backgrounded. The WebUI therefore routes start, stop and
-> restart through `ksud module action` (KernelSU) or `apd module action`
-> (APatch/FolkPatch), which detach the action script into the root cgroup.
-> The module Action button uses the same paths.
->
-> If the WebUI reports `No supported root manager action runner found`, use
-> the manager's Action button instead; the module will not start a daemon it
-> cannot detach from the manager cgroup.
-
-### APatch / FolkPatch
-
-- Both the WebUI and the module **Action** button are supported. The WebUI
-  uses `/data/adb/apd module action`; KernelSU and APatch/FolkPatch are
-  detected automatically.
-- `apd module action` does not require the SuperKey; the module never asks
-  for, stores, or passes the key. On older APatch builds that still require
-  SuperKey authentication, use the manager's Action button if the WebUI
-  reports a start failure.
-- The APatch installer sets compatibility variables for legacy module
-  installers, so the module detects APatch explicitly before falling back.
-
-### From an `adb shell` (with root)
-
-```bash
-su -c '/data/adb/modules/dropbear-ksu/action.sh'
+```sh
+"$ctl" set LISTEN_ADDRESS=192.168.1.50 PORT=2222 AUTOSTART=1
+"$ctl" check && "$ctl" restart
 ```
 
-This prints the action result and uses the same start/stop logic as the manager Action button.
+`0.0.0.0` 会监听全部 IPv4 接口，包括可能存在的移动网络或热点接口。建议仅在可信网络开放服务。仅需 USB 时保留回环地址。客户端下例中的 `root@127.0.0.1` 使用 ADB 转发，局域网直连时替换为手机地址。
 
-### Automatic start at boot
+SSH 端口映射由客户端请求，随 SSH 连接结束而释放。在手机上按需授权方向，重启服务后生效。
 
-The module ships a `service.sh` that starts Dropbear at boot when `AUTOSTART=1` in the configuration (the default).
-
----
-
-## Configuration
-
-The persistent configuration file is:
-
-```text
-/data/adb/dropbear-ksu/config
+```sh
+"$ctl" set LOCAL_FORWARDING=1 REMOTE_FORWARDING=1 GATEWAY_PORTS=0
+"$ctl" restart
 ```
 
-| Key | Default | Description |
-| :--- | :--- | :--- |
-| `LISTEN_ADDRESS` | `127.0.0.1` | IPv4 address, hostname, or bracketed IPv6 address to listen on. Use `0.0.0.0` for all interfaces. |
-| `PORT` | `2222` | TCP listen port, `1`–`65535`. |
-| `KEEPALIVE` | `60` | Seconds between keep-alive messages (`-K`). `0` disables. |
-| `IDLE_TIMEOUT` | `0` | Disconnect after this many idle seconds (`-I`). `0` disables. |
-| `ALLOW_PORT_FORWARDING` | `0` | `1` enables TCP forwarding; `0` disables local and remote forwarding (`-j -k`). |
-| `AUTOSTART` | `1` | `1` starts the service automatically at boot; `0` disables auto-start. |
+电脑上按需选择一条命令。使用自定义密钥时加上 `-i ~/.ssh/android_dropbear`。
 
-After editing the file manually, restart the service or run the module Action button so changes take effect. The WebUI `get-config` / `set-config` commands provide a safer, validated way to edit `LISTEN_ADDRESS` and `PORT`.
+```sh
+# 访问电脑 18080 端口，流量经手机转到手机本机 8080
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18080:127.0.0.1:8080 -p 2222 root@127.0.0.1
 
----
+# 访问手机 19000 端口，流量经电脑转到电脑本机 9000
+ssh -N -o ExitOnForwardFailure=yes -R 127.0.0.1:19000:127.0.0.1:9000 -p 2222 root@127.0.0.1
 
-## WebUI Reference
-
-The WebUI is a single self-contained page at:
-
-```text
-/data/adb/modules/dropbear-ksu/webroot/index.html
+# 在电脑 1080 端口提供 SOCKS 代理，连接由手机发出
+ssh -N -o ExitOnForwardFailure=yes -D 127.0.0.1:1080 -p 2222 root@127.0.0.1
 ```
 
-It talks to `/data/adb/modules/dropbear-ksu/webui.sh` through the KernelSU-compatible WebUI API (`ksu.exec`, supported by KernelSU, APatch and FolkPatch). The backend supports these subcommands:
+`LOCAL_FORWARDING` 控制 `-L` 与 `-D`，`REMOTE_FORWARDING` 控制 `-R`。反向端口默认只在手机回环地址监听。`GATEWAY_PORTS=1` 允许客户端请求其他绑定地址，可能向其他设备开放电脑上的服务。转发限制只控制 SSH 协议通道，拥有 root shell 的用户仍可自行运行网络程序。
 
-| Command | Description |
-| :--- | :--- |
-| `status` | Print status (including the number of established sessions), configuration, and the latest daemon log. |
-| `start` | Start Dropbear. |
-| `stop` | Stop the listener **and terminate all established SSH sessions**. |
-| `restart` | Stop everything and start a fresh listener. |
-| `get-config` | Print the current validated configuration. |
-| `set-config <address> <port>` | Update `LISTEN_ADDRESS` and `PORT`, then restart if running. |
-| `regen-client-keys` | Generate and export a new Ed25519 client key pair. |
-| `regen-host-key` | Generate and install a new Ed25519 server host key. |
-| `clear-log` | Clear the daemon log (`dropbear.log` and rotated `dropbear.log.1`). |
+## 文件传输
 
----
-
-## File Paths
-
-### Persistent data — `/data/adb/dropbear-ksu/`
-
-| Path | Description |
-| :--- | :--- |
-| `/data/adb/dropbear-ksu/config` | Service configuration options. |
-| `/data/adb/dropbear-ksu/authorized_keys` | Authorized public keys. |
-| `/data/adb/dropbear-ksu/dropbear_ed25519_host_key` | SSH server host key (Ed25519). |
-| `/data/adb/dropbear-ksu/dropbear.pid` | PID file for the running daemon. |
-| `/data/adb/dropbear-ksu/dropbear.log` | Daemon log file (rotated at 1 MiB to `dropbear.log.1`). |
-| `/data/adb/dropbear-ksu/backups/` | Timestamped backups created by WebUI key-regeneration actions. |
-
-### Module files — `/data/adb/modules/dropbear-ksu/`
-
-| Path | Description |
-| :--- | :--- |
-| `bin/` | Static arm64 binaries: `dropbear`, `dropbearkey`, `dropbearconvert`, `scp`, `sftp-server`. |
-| `module.prop` | Module metadata; the description shows the live running status. |
-| `config.default` | Factory-default configuration template. |
-| `customize.sh` | Installer script. |
-| `service.sh` | Boot-time service script (honors `AUTOSTART`). |
-| `start.sh` / `stop.sh` / `action.sh` | Service control scripts. |
-| `webui.sh` | WebUI backend for KernelSU, APatch and FolkPatch. |
-| `webroot/index.html` | Module WebUI page. |
-| `uninstall.sh` | Uninstall hook (stops the service, keeps persistent data). |
-
-> **Uninstalling the module stops the SSH service but intentionally keeps `/data/adb/dropbear-ksu/`** so re-installations preserve your configuration, authorized keys, and host identity.
-
----
-
-## Security Notes
-
-- The private key exported to `/sdcard/Download/dropbear-ksu-client-key` is the only copy of the client key. **Move it off the phone and delete the phone copy.**
-- If the key is lost, use the WebUI **“regenerate client key pair”** action; this replaces the old authorized public key with the new one.
-- If you suspect the host key is compromised, regenerate it from the WebUI. Note that clients will then warn about a changed host key until their `known_hosts` entry is updated.
-- `ALLOW_PORT_FORWARDING` is disabled by default; only enable it if you need TCP forwarding.
-- Listening on `0.0.0.0` exposes the SSH service to the current network. Use a firewall, trust the network, or prefer `127.0.0.1` when remote access is not required.
-- The daemon runs as root and SSH sessions have root privileges. Protect your client private key accordingly.
-- Stopping the service terminates the listener and every established SSH session. Processes deliberately detached from a session (for example with `nohup` or `setsid`) are no longer part of that session and are not tracked by the service.
-
----
-
-## Building from Source
-
-### Requirements
-
-| Component | Version / Notes |
-| :--- | :--- |
-| Android NDK | r29 (the build uses the `aarch64-linux-android23` toolchain). |
-| Go | 1.25+ (for the static `sftp-server` binary). |
-| Dropbear source | upstream `mkj/dropbear` at revision `e470317914be7f78791baed62b17578b1c934742`. |
-| System tools | `make`, `patch`, `zip` (`unzip` for testing). |
-| Host OS | Linux x86_64 (the build script assumes NDK prebuilt `linux-x86_64`). |
-
-### Build Steps
-
-```bash
-# 1. Clone this repository
-git clone https://github.com/2erTwo6/Dropbear-SSH-Android-Module.git
-cd Dropbear-SSH-Android-Module
-
-# 2. Clone Dropbear upstream source
-git clone https://github.com/mkj/dropbear.git /tmp/dropbear-upstream
-
-# 3. Build all binaries
-ANDROID_NDK_HOME=/path/to/android-ndk-r29 \
-DROPBEAR_SOURCE=/tmp/dropbear-upstream \
-GOFLAGS=-mod=mod \
-    bash build.sh
-
-# 4. Package the module ZIP
-DROPBEAR_SOURCE=/tmp/dropbear-upstream bash package.sh
+```sh
+sftp -P 2222 -i ~/.ssh/android_dropbear root@127.0.0.1
+scp -P 2222 -i ~/.ssh/android_dropbear ./example.txt root@127.0.0.1:/sdcard/Download/
+scp -O -P 2222 -i ~/.ssh/android_dropbear root@127.0.0.1:/sdcard/Download/example.txt .
 ```
 
-The build script:
+SFTP 起始目录为 `/sdcard`，可访问的文件仍受系统策略约束。设备重启后可能需要先解锁才能使用共享存储。现代 SCP 默认使用 SFTP，`-O` 使用传统 SCP。
 
-1. Copies the Dropbear source into `build/src/`.
-2. Applies the patches from `patches/`.
-3. Writes `localoptions.h` (password auth off, static SFTP server path, Android root paths, etc.).
-4. Cross-compiles `dropbear`, `dropbearkey`, `dropbearconvert`, and `scp` with the Android NDK.
-5. Builds `sftp-server` as a static Linux arm64 Go binary.
+## 日常维护
 
-Outputs:
+```sh
+"$ctl" status                         # JSON，含 PID、连接数、指纹、配置和最近日志
+"$ctl" config                         # 查看保存的有效配置
+"$ctl" set KEEPALIVE=60 IDLE_TIMEOUT=900 MAX_AUTH_TRIES=5
+"$ctl" check                          # 校验配置和凭据，成功返回 0
+"$ctl" start                          # 重复执行不会启动第二个监听进程
+"$ctl" restart                        # 断开所有 SSH 连接后应用新配置
+"$ctl" stop                           # 停止监听并清理模块下的 SSH 连接
+"$ctl" log                            # 最近 8 KiB
+"$ctl" log-clear
+"$ctl" key-add < /path/to/client.pub
+"$ctl" key-remove 'SHA256:替换为完整指纹'
+"$ctl" passwd-clear                   # 删除独立 SSH 密码
+"$ctl" host-rotate                    # 替换主机密钥，重启后客户端需要重新核对
+```
 
-| Path | Description |
-| :--- | :--- |
-| `build/out/` | Compiled binaries (`dropbear`, `dropbearkey`, `dropbearconvert`, `scp`, `sftp-server`). |
-| `dropbear-ksu-v1.5.0-arm64.zip` | Flashable module package (also contains `legal/` license copies). |
+- 配置写入和更换主机密钥在下次启动生效。`status` 中 `Active` 是本次启动时的配置，`Config` 是已保存配置。修改认证方式或重启时请在本机操作。重启前会校验配置和凭据，端口占用仍可能使启动失败。
+- 密码和授权公钥的修改会影响后续认证。撤销后如需断开已有连接，请执行 `stop` 或 `restart`。停止 SSH 连接不会回收用户自行脱离会话运行的程序。
+- `LISTEN_ADDRESS` 接受 IPv4、IPv6 或主机名，`PORT` 为 1–65535。`KEEPALIVE` 和 `IDLE_TIMEOUT` 为 0–604800 秒，0 表示关闭。`MAX_AUTH_TRIES` 为 1–20。开关统一使用 0 或 1，完整默认值见 [config.default](module/config.default)。
+- 每次认证限时 60 秒，未认证连接上限为每个来源 IP 3 个、全局 8 个。模块不提供公网防火墙。日志约每 1 MiB 轮转，保留上一份。
+- 凭据和配置位于 `/data/adb/dropbear-ksu`（0700），敏感文件权限为 0600。密码文件 `password.hash` 包含 DBA1 标识、16 字节随机盐和 32 字节 Argon2id 摘要，参数为 19 MiB、2 次迭代、并行度 1，参考 [OWASP 密码存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)。服务无需系统的 passwd、shadow 或 PAM。
+- 若手工编辑导致配置损坏，请修复 `/data/adb/dropbear-ksu/config` 并执行 `check`。配置只按键值读取，不执行 shell 代码。未知项、重复项和无效值会阻止启动。
 
-### Running the Tests
+## 从 1.x 升级与卸载
 
-The repository includes shell-syntax checks, a stop/session regression test, and an SFTP protocol smoke test (also run by CI):
+保持模块 ID `dropbear-ksu` 和原数据目录。升级保留配置、授权公钥和 Ed25519 主机密钥。旧的 `ALLOW_PORT_FORWARDING` 自动映射到两个方向，新选项默认禁用外部反向监听。第一次执行 `set` 时重新写入新版配置。之前开放的监听地址也会保留，请检查。
 
-```bash
-# Shell syntax check
-for script in build.sh package.sh module/*.sh tests/*.sh; do
-    sh -n "$script" && echo "syntax ok: $script"
-done
+若曾使用旧版导出的 `/sdcard/Download/dropbear-ksu-client-key`，请在电脑生成新密钥，导入新公钥并验证可用，再撤销旧公钥并清理共享存储中的旧私钥。升级程序不会删除用户文件。
 
-# Verify that stopping the service also terminates established sessions
-bash tests/stop-sessions.sh
+卸载时停止服务并保留数据。若要永久移除凭据，卸载后在本机核对并删除上述专用数据目录。重新安装时若目录仍在，将继续使用原有凭据和开机设置。
 
-# Verify root-manager (ksud/apd) selection
+## 构建与验证
+
+Linux x86_64 主机需要 Bash、C 编译器、Make、patch、curl、tar、sha256sum、file、Python 3、Go 1.25+、OpenSSH 客户端和 Android NDK（CI 使用 r28c）。首次构建会下载校验 SHA-256 的 [Dropbear 源码](https://github.com/mkj/dropbear/tree/e470317914be7f78791baed62b17578b1c934742) 和 [Argon2 参考实现](https://github.com/P-H-C/phc-winner-argon2/tree/20190702)，Go 依赖由 `go.sum` 锁定。
+
+```sh
+go test ./...
 bash tests/manager-select.sh
-
-# Build a host sftp-server test fixture, then run a batch SFTP smoke test
-mkdir -p build/sftp-test-root
-cp README.md build/sftp-test-root/README.md
-cd sftp-server
-GOFLAGS=-mod=mod CGO_ENABLED=0 go build -trimpath \
-    -ldflags='-s -w -buildid=' \
-    -o "$PWD/../build/test-sftp-server" .
-cd ..
-rm -f /tmp/dropbear-ksu-sftp-test-README.md
-sftp -S "$PWD/tests/fake-ssh.sh" -b tests/sftp.batch host.invalid
-test -f /tmp/dropbear-ksu-sftp-test-README.md
+bash tests/managers.sh
+./build.sh host
+python3 tests/integration.py
+export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
+./build.sh
+./package.sh
+unzip -t dropbear-ksu-v2.0.0-arm64.zip
 ```
 
----
+本机版仅用于测试，SSH 用户名 `root` 映射到当前测试进程的 UID，监听回环随机端口。Android 包使用 arm64 API 23 的 PIE 二进制。构建不会从个人工作区复制上游源码或打包运行时密钥。
 
-## Changelog
-
-- **v1.5.0**: Added APatch/FolkPatch support. WebUI start/stop/restart now routes through `/data/adb/apd module action` when APatch/FolkPatch is detected, alongside the existing `ksud module action` path. Added manager detection tests, clarified the installer output for APatch/FolkPatch, and removed the unsupported Magisk claim.
-- **v1.4.3**: Stopping or restarting the service now terminates established SSH sessions as well as the listener. The WebUI and module description report any session that is still alive instead of claiming “stopped”.
-- **v1.4.2**: Added a one-click “clear log” action to the WebUI; it empties both the current daemon log and the rotated log file.
-- **v1.4.0**: Added a KernelSU WebUI. The management console supports status detection, quick start/stop/restart, client/server key pair regeneration, and listen IP:port configuration.
-- **v1.3.0**: The module description now reflects the live running status (Running with PID and listen address, or Stopped) shown directly in the manager.
-- **v1.2.0**: Added installation support for KernelSU.
-- **v1.1.1**: Set the default initial directory of SFTP to `/sdcard`.
-- **v1.1.0**: Integrated a static arm64 SFTP subsystem server based on `github.com/pkg/sftp`.
-- **v1.0.1**: Removed the `-E` flag for Dropbear builds compiled without syslog support.
-
----
-
-## License
-
-Dropbear is distributed under its upstream MIT-style license; the bundled `sftp-server` uses `github.com/pkg/sftp` and its Go dependencies. License copies are included in the module ZIP under `legal/`.
+在每种管理器上发布前，分别验证全新安装、旧版覆盖安装、开机自启、管理器切到后台后保持连接、停止时断开现有连接和卸载。用 `sshctl status`、`sshctl log` 和实际 SSH 连接确认结果。

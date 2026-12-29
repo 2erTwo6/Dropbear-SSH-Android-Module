@@ -1,0 +1,38 @@
+--- a/src/svr-session.c
++++ b/src/svr-session.c
+@@ -311,6 +311,26 @@
+ }
+ 
+ /* priority is priority as with syslog() */
++/* All sessions inherit stderr. Reopen the module log on each entry so
++ * concurrent sessions follow rotation without a separate logging daemon. */
++static void module_log(const char *date, const char *message) {
++	const char *path = MODULE_HOME "/dropbear.log";
++	struct stat st;
++	int fd = open(path, O_WRONLY|O_APPEND|O_CREAT|O_NOFOLLOW|O_NONBLOCK, 0600);
++	if (fd < 0)
++		return;
++	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
++		if (st.st_size >= 1024 * 1024) {
++			struct stat current;
++			/* Avoid rotating a replacement opened by a racing child. */
++			if (stat(path, &current) == 0 && current.st_ino == st.st_ino)
++				rename(path, MODULE_HOME "/dropbear.log.1");
++		}
++		dprintf(fd, "[%d] %s %s\n", getpid(), date, message);
++	}
++	close(fd);
++}
++
+ void svr_dropbear_log(int priority, const char* format, va_list param) {
+ 
+ 	char printbuf[1024];
+@@ -343,7 +363,7 @@
+ 			/* upon failure, just print the epoch-seconds time. */
+ 			snprintf(datestr, sizeof(datestr), "%d", (int)timesec);
+ 		}
+-		fprintf(stderr, "[%d] %s %s\n", getpid(), datestr, printbuf);
++		module_log(datestr, printbuf);
+ 	}
+ }
+ 

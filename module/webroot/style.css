@@ -1,0 +1,51 @@
+:root {
+  color-scheme: light dark;
+  --page: #f2f4f6; --panel: #fff; --text: #15232f; --dim: #556572;
+  --line: #d8dfe5; --accent: #006954; --on: #fff; --danger: #ac372c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #111619; --panel: #1c2328; --text: #e8eff5; --dim: #abbac6;
+    --line: #38434c; --accent: #6ee5bf; --on: #082f25; --danger: #ff9c92;
+  }
+}
+* { box-sizing: border-box }
+body {
+  margin: auto; max-width: 650px; padding: 12px 16px 32px;
+  font: 15px/1.55 system-ui, sans-serif; color: var(--text); background: var(--page);
+}
+header,.row,.actions,.switch { display: flex; align-items: center; gap: 10px }
+header,.row { justify-content: space-between }
+h1 { font-size: 21px; letter-spacing: -.5px }
+h2 { margin: 0 0 12px; font-size: 17px }
+.row h2 { margin: 0 }
+section,#notice,#problems { padding: 18px; background: var(--panel); border-radius: 16px; margin: 0 0 12px }
+p,#runtime,#sessions { font-size: 13px; color: var(--dim); margin: 8px 0 }
+p:last-child { margin-bottom: 0 }
+#endpoint { margin-top: 8px; font-size: 23px; font-weight: 600; overflow-wrap: anywhere }
+#state::before { content: ''; display: inline-block; width: 9px; height: 9px; background: currentColor; border-radius: 50%; margin-right: 8px }
+#state.live, #notice, summary { color: var(--accent) }
+#problems,.danger,#notice.error { color: var(--danger) }
+#notice,#problems { white-space: pre-line; overflow-wrap: anywhere }
+.grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(88px, 1fr); gap: 12px }
+label { display: block; font-size: 14px }
+input,select,textarea,button {
+  width: 100%; font: inherit; color: inherit; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 10px; min-height: 43px; margin: 5px 0 0; padding: 9px;
+}
+input[type=checkbox] { width: 20px; height: 20px; min-height: auto; margin: 0; accent-color: var(--accent) }
+.switch { min-height: 44px; display: flex }
+button,summary { cursor: pointer; font-weight: 550 }
+button { width: auto; padding-inline: 15px; font-size: 14px; margin: 0 }
+button:disabled { opacity: .45; cursor: default }
+.primary { background: var(--accent); color: var(--on); border-color: var(--accent) }
+.wide { margin-top: 18px; width: 100% }
+.actions { margin-top: 16px }
+.actions button { flex: 1; padding-inline: 6px }
+code,pre,textarea { font: 13px/1.55 monospace; overflow-wrap: anywhere }
+pre { max-height: 290px; overflow: auto; white-space: pre-wrap; margin-bottom: 0 }
+details { padding-block: 8px; font-size: 14px }
+#keys article { padding-block: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+#keys article code { display: block; margin-top: 6px; color: var(--dim) }
+#keys button { flex-shrink: 0 }
+textarea { margin: 10px 0; resize: vertical }
