@@ -5,6 +5,8 @@ const ctl = moduleDir + '/bin/sshctl';
 const byId = id => document.getElementById(id);
 const form = byId('settings');
 const fields = Array.from(form.elements).filter(element => element.name);
+const authLabels = {key: '仅公钥', password: '仅密码', any: '公钥或密码', both: '公钥和密码'};
+const matches = (a, b) => a && b && fields.every(f => a[f.name] === b[f.name]);
 const quote = value => "'" + value.replace(/'/g, "'\\''") + "'";
 let sequence = 0;
 let busy = false;
@@ -45,7 +47,9 @@ function controls() {
   const running = state.PID || state.Sessions;
   document.querySelector('[data-op=start]').disabled = busy || !!running;
   document.querySelector('[data-op=stop]').disabled = busy || !running;
-  form.querySelector('button').disabled = busy || !state.Config;
+  for (const button of form.querySelectorAll('button')) {
+    button.disabled = busy || !state.Config;
+  }
   const gateway = form.elements.GATEWAY_PORTS;
   gateway.disabled = !form.elements.REMOTE_FORWARDING.checked;
   if (gateway.disabled) gateway.checked = false;
@@ -80,8 +84,11 @@ function render(data, reload) {
   byId('sessions').textContent = Sessions + ' 个连接';
   const displayed = PID ? Active : Config;
   byId('endpoint').textContent = displayed ? displayed.LISTEN_ADDRESS + ' · ' + displayed.PORT : '配置不可用';
-  const pending = PID && Config && Active && fields.some(f => Active[f.name] !== Config[f.name]);
-  byId('runtime').textContent = PID ? 'PID ' + PID + (pending ? ' · 有配置待重启生效' : '') : '下次启动使用已保存配置';
+  const pending = Config && Active && !matches(Active, Config);
+  const auth = Active && authLabels[Active.AUTH_MODE];
+  byId('runtime').textContent = PID
+    ? 'PID ' + PID + ' · 当前认证方式为' + (auth || '未知') + (pending ? ' · 有配置待重启生效' : '')
+    : '下次启动使用已保存配置';
   message('problems', (Problems || []).join('\n'));
   if (reload && Config) for (const field of fields) {
     if (field.type === 'checkbox') field.checked = Config[field.name] === '1';
@@ -95,22 +102,32 @@ function render(data, reload) {
   byId('log').scrollTop = byId('log').scrollHeight;
 }
 
-async function run(command, success, reload = false) {
+async function run(command, success, {reload = false, restartWith = null} = {}) {
   if (busy) return;
   busy = true;
   controls();
+  const previousPID = state && state.PID;
+  let saved = false;
   let failure;
   try {
     if (command) await execute(command);
+    if (restartWith) {
+      saved = true;
+      await execute('sh ' + moduleDir + '/webui.sh restart');
+    }
   } catch (error) { failure = error; }
   try {
-    render(JSON.parse(await execute(ctl + ' status')), reload && !failure);
+    render(JSON.parse(await execute(ctl + ' status')), reload && (!failure || saved));
+    if (saved && !failure && (!state.PID || state.PID === previousPID || !matches(state.Active, restartWith))) {
+      failure = new Error('请检查当前认证方式和服务日志。');
+    }
   } catch (error) {
     if (!failure) failure = error;
     if (!state) byId('state').textContent = '无法连接';
   } finally {
     byId('notice').classList.toggle('error', !!failure);
-    message('notice', failure ? failure.message : success);
+    const prefix = saved ? '配置已保存，但未能确认服务重启成功。' : '';
+    message('notice', failure ? prefix + failure.message : success);
     if (command) window.scrollTo(0, 0);
     busy = false;
     controls();
@@ -118,15 +135,27 @@ async function run(command, success, reload = false) {
   return !failure;
 }
 
-byId('refresh').onclick = () => run('', '', true);
+byId('refresh').onclick = () => run('', '', {reload: true});
 form.elements.REMOTE_FORWARDING.onchange = controls;
-form.onsubmit = event => {
-  event.preventDefault();
+function saveSettings(restart) {
+  if (busy || !state || !state.Config) return;
+  if (restart && state.Sessions && !confirm('保存并重启会断开所有 SSH 连接，继续？')) return;
+  const settings = {};
   const args = fields.map(field => {
     const value = field.type === 'checkbox' ? String(Number(field.checked)) : field.value.trim();
+    settings[field.name] = value;
     return quote(field.name + '=' + value);
   });
-  run(ctl + ' set ' + args.join(' '), '配置已保存，下次启动生效。', true);
+  run(ctl + ' set ' + args.join(' '),
+    restart ? '服务已重启，新配置已生效。' : '配置已保存，下次启动服务时生效。',
+    {reload: true, restartWith: restart ? settings : null});
+}
+form.onsubmit = event => {
+  event.preventDefault();
+  saveSettings(true);
+};
+byId('saveOnly').onclick = () => {
+  if (form.reportValidity()) saveSettings(false);
 };
 for (const button of document.querySelectorAll('[data-op]')) {
   button.onclick = () => {
@@ -152,4 +181,4 @@ byId('rotate').onclick = () => {
 byId('clear').onclick = () => {
   if (confirm('清空服务日志和上一次轮转的日志？')) run(ctl + ' log-clear', '日志已清空。');
 };
-run('', '', true);
+run('', '', {reload: true});

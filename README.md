@@ -6,7 +6,7 @@
 
 ## 安装
 
-要求 arm64、Android 6.0（API 23）或更高版本，以及支持模块的 root 管理器。使用管理器的“从本地安装”选择 `dropbear-ksu-v2.0.2-arm64.zip`，安装完成后重启。使用管理器安装包，无需刷入 recovery。
+要求 arm64、Android 6.0（API 23）或更高版本，以及支持模块的 root 管理器。使用管理器的“从本地安装”选择 `dropbear-ksu-v2.0.3-arm64.zip`，安装完成后重启。使用管理器安装包，无需刷入 recovery。
 
 | 管理器 | 启停与配置 |
 | --- | --- |
@@ -56,6 +56,8 @@ ssh -o IdentitiesOnly=yes -i ~/.ssh/android_dropbear -p 2222 root@127.0.0.1
 使用 WebUI 时，把电脑上的一行 OpenSSH **公钥**粘贴到“授权公钥”，添加后即可在默认认证模式下使用。支持 Ed25519、RSA、ECDSA 和 OpenSSH 安全密钥。每个客户端使用独立的密钥，可按指纹单独撤销。请保管好电脑上的私钥。
 
 ### 选择认证方式
+
+WebUI 中选择认证方式后，点击**保存并重启服务**立即应用。若服务已停止，点击后会启动服务。点击**仅保存**不会中断连接，当前认证方式保持不变，直到下次启动服务。页面顶部显示运行中的认证方式。
 
 如果希望只用公钥，请先验证公钥能登录，再从手机的 root 终端执行。重启服务会断开所有 SSH 连接。
 
@@ -164,7 +166,7 @@ python3 tests/integration.py
 export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
 ./build.sh
 ./package.sh
-unzip -t dropbear-ksu-v2.0.2-arm64.zip
+unzip -t dropbear-ksu-v2.0.3-arm64.zip
 ```
 
 本机版仅用于测试，SSH 用户名 `root` 映射到当前测试进程的 UID，监听回环随机端口。Android 包使用 arm64 API 23 的 PIE 二进制。构建不会从个人工作区复制上游源码或打包运行时密钥。

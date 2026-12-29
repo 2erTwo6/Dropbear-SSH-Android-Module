@@ -40,6 +40,7 @@ button { width: auto; padding-inline: 15px; font-size: 14px; margin: 0 }
 button:disabled { opacity: .45; cursor: default }
 .primary { background: var(--accent); color: var(--on); border-color: var(--accent) }
 .wide { margin-top: 18px; width: 100% }
+.wide + .wide { margin-top: 10px }
 .actions { margin-top: 16px }
 .actions button { flex: 1; padding-inline: 6px }
 code,pre,textarea { font: 13px/1.55 monospace; overflow-wrap: anywhere }

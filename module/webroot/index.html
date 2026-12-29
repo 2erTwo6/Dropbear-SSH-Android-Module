@@ -65,8 +65,9 @@
       </div>
       <p>填 0 关闭对应计时器。</p>
       <label>每次连接的认证尝试上限<input type="number" name="MAX_AUTH_TRIES" min="1" max="20" required></label>
-      <button type="submit" class="primary wide">保存配置</button>
-      <p>下次启动生效。重启会断开现有连接。</p>
+      <button type="submit" class="primary wide">保存并重启服务</button>
+      <button type="button" id="saveOnly" class="wide">仅保存</button>
+      <p>重启会断开现有 SSH 连接。仅保存时，新配置在下次启动服务时生效。</p>
     </section>
   </form>
   <section>
