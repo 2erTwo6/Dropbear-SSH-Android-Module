@@ -101,6 +101,10 @@ func load() (config, error) {
 		if err != nil {
 			return nil, err
 		}
+		// v1 files lack AUTH_MODE and must keep their key-only policy.
+		if path == "config" {
+			c["AUTH_MODE"] = "key"
+		}
 		if err = c.apply(strings.Split(string(b), "\n")); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}

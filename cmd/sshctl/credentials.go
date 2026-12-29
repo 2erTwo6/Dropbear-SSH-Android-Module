@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,11 +48,40 @@ func readPassword() ([]byte, error) {
 	return b, nil
 }
 
+// Rejection sampling keeps all eight-character passwords that meet the
+// four character-class requirements equally likely, with no fixed positions.
+func initialPassword() ([]byte, error) {
+	const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+	const lower = "abcdefghijkmnopqrstuvwxyz"
+	const digits = "23456789"
+	const symbols = "!@#$^&*+-_=?.,:~"
+	const alphabet = upper + lower + digits + symbols
+	limit := big.NewInt(int64(len(alphabet)))
+	p := make([]byte, 8)
+	for {
+		for i := range p {
+			n, err := rand.Int(rand.Reader, limit)
+			if err != nil {
+				return nil, err
+			}
+			p[i] = alphabet[n.Int64()]
+		}
+		if bytes.ContainsAny(p, upper) && bytes.ContainsAny(p, lower) &&
+			bytes.ContainsAny(p, digits) && bytes.ContainsAny(p, symbols) {
+			return p, nil
+		}
+	}
+}
+
 func setPassword(p []byte) error {
 	defer clear(p)
 	if len(p) < 12 || len(p) > 100 || bytes.ContainsAny(p, "\x00\r\n") || len(bytes.TrimSpace(p)) == 0 {
 		return errors.New("use 12–100 bytes, no line breaks or NUL")
 	}
+	return writePasswordHash(p)
+}
+
+func writePasswordHash(p []byte) error {
 	// Keep DBA1 parameters in sync with verify_password in the Dropbear patch.
 	salt := make([]byte, 16)
 	rand.Read(salt)

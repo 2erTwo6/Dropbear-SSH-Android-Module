@@ -39,7 +39,10 @@ func TestStrictSettings(t *testing.T) {
 
 func TestOptions(t *testing.T) {
 	c := defaults(t)
-	for _, flag := range []string{"-j", "-k", "-s", "127.0.0.1:2222"} {
+	if c["AUTH_MODE"] != "any" || c["AUTOSTART"] != "1" {
+		t.Fatal("unexpected first-install settings")
+	}
+	for _, flag := range []string{"-j", "-k", "127.0.0.1:2222"} {
 		if !slices.Contains(c.args(), flag) {
 			t.Errorf("missing %s", flag)
 		}
@@ -62,7 +65,7 @@ func TestOptions(t *testing.T) {
 }
 
 func TestPasswordInput(t *testing.T) {
-	for _, p := range []string{"", "short", strings.Repeat("x", 101), "line break\nmore", "nul\x00in password", "             "} {
+	for _, p := range []string{"", "short", "Ax3!Kk9!", strings.Repeat("x", 101), "line break\nmore", "nul\x00in password", "             "} {
 		if setPassword([]byte(p)) == nil {
 			t.Error("invalid password accepted")
 		}

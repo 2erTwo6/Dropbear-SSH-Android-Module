@@ -1,6 +1,7 @@
 """Exercise the patched server over loopback, with a temporary host-only identity."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import socket
@@ -69,9 +70,31 @@ def tunnel(client, flag, target):
 
 def suite(tmp):
     p = port()
-    ctl("init")
-    assert not status()["Keys"]
+    output = ctl("init")
+    [initial] = re.findall(rb"^Initial SSH password: (\S{8})$", output, re.M)
+    assert all(re.search(pattern, initial) for pattern in (rb"[A-Z]", rb"[a-z]", rb"[0-9]", rb"[^a-zA-Z0-9]"))
+    assert not status()["Keys"] and status()["PasswordSet"]
+    assert status()["Config"]["AUTH_MODE"] == "any"
+    original = (data / "password.hash").read_bytes()
+    assert initial not in ctl("init") and (data / "password.hash").read_bytes() == original
+    assert initial not in ctl("status")
+    assert all(initial not in file.read_bytes() for file in data.iterdir() if file.is_file())
+    ctl("set", f"PORT={p}")
+    ctl("boot")
+    assert status()["PID"]
+    ask = tmp / "askpass"
+    ask.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_SECRET"\n')
+    ask.chmod(0o700)
+    env = dict(os.environ, SSH_ASKPASS_REQUIRE="force", SSH_ASKPASS=str(ask), DISPLAY=":0")
+    run("ssh", "-F", "/dev/null", "-oPreferredAuthentications=password",
+        "-oStrictHostKeyChecking=accept-new", f"-oUserKnownHostsFile={tmp}/known",
+        "-p", str(p), "root@127.0.0.1", "true", env=dict(env, TEST_SECRET=initial.decode()))
+    assert initial not in ctl("log")
+    ctl("stop")
+    ctl("passwd-clear")
+    assert b"Initial SSH password" not in ctl("init") and not status()["PasswordSet"]
     ctl("start", ok=False)
+    print("PASS  first boot with random 8-character password, repeat init and password removal")
     ctl("passwd", stdin=b"short", ok=False)
     ctl("key-add", stdin=b"garbage", ok=False)
     key = tmp / "client"
@@ -85,6 +108,7 @@ def suite(tmp):
     ctl("init")
     assert status()["HostFingerprint"] == fp
     assert status()["Config"]["REMOTE_FORWARDING"] == "1"
+    assert status()["Config"]["AUTH_MODE"] == "key" and not status()["PasswordSet"]
     assert (data / "config").read_text() == legacy
     assert (data / "authorized_keys").read_bytes() == pub
     ctl("boot")
@@ -98,11 +122,6 @@ def suite(tmp):
     assert password.encode() not in record and len(record) == 52
     assert (data / "password.hash").stat().st_mode & 0o777 == 0o600
     assert data.stat().st_mode & 0o777 == 0o700
-    ask = tmp / "askpass"
-    ask.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_SECRET"\n')
-    ask.chmod(0o700)
-    env = dict(os.environ, SSH_ASKPASS_REQUIRE="force", SSH_ASKPASS=str(ask),
-               DISPLAY=":0", TEST_SECRET=password)
     client = ["-F", "/dev/null", "-oIdentitiesOnly=yes", "-oConnectTimeout=4",
               "-oNumberOfPasswordPrompts=1", "-oStrictHostKeyChecking=accept-new",
               f"-oUserKnownHostsFile={tmp}/known", f"-oPort={p}", "-i", str(key)]

@@ -8,6 +8,10 @@ cp -R module/. "$MODPATH/"
 cat >"$MODPATH/bin/sshctl" <<'STUB'
 #!/bin/sh
 echo "called $*"
+if [ "$1" = init ] && [ "${FRESH:-}" = yes ]; then
+    echo "Host key: SHA256:test"
+    printf '%s\n' 'Initial SSH password: A3j$k!9?'
+fi
 STUB
 chmod +x "$MODPATH/bin/sshctl"
 
@@ -23,12 +27,17 @@ simulate() (
 )
 for manager in Magisk KernelSU APatch; do
     case $manager in
-        Magisk) result=$(simulate MAGISK_VER_CODE=28000) ;;
-        KernelSU) result=$(simulate KSU=true MAGISK_VER_CODE=26000) ;;
-        APatch) result=$(simulate APATCH=true KSU=true MAGISK_VER_CODE=26000) ;;
+        Magisk) flags=(MAGISK_VER_CODE=28000) ;;
+        KernelSU) flags=(KSU=true MAGISK_VER_CODE=26000) ;;
+        APatch) flags=(APATCH=true KSU=true MAGISK_VER_CODE=26000) ;;
     esac
+    result=$(simulate "${flags[@]}")
     grep -q "/ $manager" <<<"$result"
     grep -q 'called init' <<<"$result"
+    grep -q 'Keeping existing' <<<"$result"
+    result=$(simulate FRESH=yes "${flags[@]}")
+    grep -Fqx -- '- Initial SSH password: A3j$k!9?' <<<"$result"
+    grep -q 'root@127.0.0.1 port 2222' <<<"$result"
 done
 if simulate 2>/dev/null || simulate KSU=true ARCH=x64 2>/dev/null || simulate APATCH=true API=22 2>/dev/null; then
     echo "unsupported install accepted" >&2

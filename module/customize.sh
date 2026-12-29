@@ -20,8 +20,16 @@ done
 set_perm "$MODPATH/config.default" 0 0 0644
 set_perm_recursive "$MODPATH/webroot" 0 0 0755 0644
 result=$("$MODPATH/bin/sshctl" init 2>&1) || abort "SSH initialization failed: $result"
-ui_print "- $result"
-ui_print "- Existing host identity, credentials and settings are retained."
-ui_print "- New installs listen on loopback only after you add a key."
+case "$result" in
+    *"Initial SSH password: "*)
+        ui_print "- SSH login after reboot: root@127.0.0.1 port 2222"
+        ui_print "- Save the initial password now. Change it with sshctl passwd."
+        ui_print "- Do not share the installation log."
+        ;;
+    *) ui_print "- Keeping existing SSH settings and credentials." ;;
+esac
 ui_print "- After reboot, as root use /data/adb/modules/dropbear-ksu/bin/sshctl"
-ui_print "- Import a public key with key-add or configure password login."
+printf '%s\n' "$result" | while IFS= read -r line; do
+    ui_print "- $line"
+done
+unset result

@@ -38,6 +38,12 @@ func replace(path string, b []byte) error {
 }
 
 func initData() error {
+	// An upgrade, reinstall or explicit passwd-clear must never create a password.
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		return err
+	}
+	fresh := len(entries) == 1 && entries[0].Name() == ".lock"
 	for _, name := range []string{"config", keysFile, hostKey, passwordFile} {
 		if _, err := os.Stat(name); err == nil {
 			if err = os.Chmod(name, 0600); err != nil {
@@ -67,9 +73,22 @@ func initData() error {
 		}
 	}
 	fp, err := fingerprint()
-	if err == nil {
-		fmt.Println("Host key:", fp)
+	if err != nil {
+		return err
 	}
+	fmt.Println("Host key:", fp)
+	if !fresh {
+		return nil
+	}
+	password, err := initialPassword()
+	if err != nil {
+		return err
+	}
+	defer clear(password)
+	if err = writePasswordHash(password); err != nil {
+		return err
+	}
+	_, err = fmt.Printf("Initial SSH password: %s\n", password)
 	return err
 }
 
