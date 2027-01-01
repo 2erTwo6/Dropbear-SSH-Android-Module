@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -11,80 +11,81 @@
 <body>
 <header>
   <h1>Dropbear SSH</h1>
-  <button id="refresh">刷新</button>
+  <button id="language" lang="zh-CN">中文</button>
+  <button id="refresh" data-zh="刷新">Refresh</button>
 </header>
 <main>
   <section class="server">
-    <div class="row"><strong id="state">读取中…</strong><span id="sessions"></span></div>
+    <div class="row"><strong id="state" data-zh="读取中…">Loading…</strong><span id="sessions"></span></div>
     <div id="endpoint"></div>
     <div id="runtime"></div>
     <div class="actions">
-      <button data-op="start" class="primary">启动</button>
-      <button data-op="restart">重启</button>
-      <button data-op="stop" class="danger">停止</button>
+      <button data-op="start" class="primary" data-zh="启动">Start</button>
+      <button data-op="restart" data-zh="重启">Restart</button>
+      <button data-op="stop" class="danger" data-zh="停止">Stop</button>
     </div>
   </section>
   <div id="notice" role="status" hidden></div>
   <div id="problems" role="alert" hidden></div>
   <form id="settings">
     <section>
-      <h2>监听与登录</h2>
+      <h2 data-zh="监听与登录">Network and sign-in</h2>
       <div class="grid">
-        <label>监听地址<input name="LISTEN_ADDRESS" required spellcheck="false"></label>
-        <label>端口<input type="number" name="PORT" min="1" max="65535" required></label>
+        <label><span data-zh="监听地址">Listen address</span><input name="LISTEN_ADDRESS" required spellcheck="false"></label>
+        <label><span data-zh="端口">Port</span><input type="number" name="PORT" min="1" max="65535" required></label>
       </div>
-      <p>127.0.0.1 仅限本机。0.0.0.0 会监听所有 IPv4 接口。登录后拥有 root 权限。</p>
-      <label>认证方式
+      <p data-zh="127.0.0.1 仅限本机。0.0.0.0 会监听所有 IPv4 接口。登录后拥有 root 权限。">127.0.0.1 accepts local connections only. 0.0.0.0 listens on all IPv4 interfaces. Every login grants root access.</p>
+      <label><span data-zh="认证方式">Authentication</span>
         <select name="AUTH_MODE">
-          <option value="key">仅公钥</option>
-          <option value="password">仅密码</option>
-          <option value="any">公钥或密码</option>
-          <option value="both">公钥和密码</option>
+          <option value="key" data-zh="仅公钥">Public key only</option>
+          <option value="password" data-zh="仅密码">Password only</option>
+          <option value="any" data-zh="公钥或密码">Public key or password</option>
+          <option value="both" data-zh="公钥和密码">Public key and password</option>
         </select>
       </label>
       <p id="password"></p>
       <details>
-        <summary>设置或修改密码</summary>
-        <p>在手机的 root 终端执行以下命令，按提示输入两次密码（12–100 字节）。此页面不收集密码。</p>
+        <summary data-zh="设置或修改密码">Set or change password</summary>
+        <p data-zh="在手机的 root 终端执行以下命令，按提示输入两次密码（12–100 字节）。此页面不收集密码。">Run the command below in a root shell on your phone. Enter the password twice (12–100 bytes). This page never asks for your password.</p>
         <code>/data/adb/modules/dropbear-ksu/bin/sshctl passwd</code>
       </details>
-      <label class="switch"><input type="checkbox" name="AUTOSTART">开机启动</label>
+      <label class="switch"><input type="checkbox" name="AUTOSTART"><span data-zh="开机启动">Start on boot</span></label>
     </section>
     <section>
-      <h2>端口转发</h2>
-      <label class="switch"><input type="checkbox" name="LOCAL_FORWARDING">本地与动态转发 <code>-L / -D</code></label>
-      <label class="switch"><input type="checkbox" name="REMOTE_FORWARDING">反向转发 <code>-R</code></label>
-      <label class="switch"><input type="checkbox" name="GATEWAY_PORTS">允许反向端口监听外部接口</label>
-      <p>开启最后一项后，客户端可将反向端口开放给其他设备。</p>
+      <h2 data-zh="端口转发">Port forwarding</h2>
+      <label class="switch"><input type="checkbox" name="LOCAL_FORWARDING"><span data-zh="本地与动态转发">Local and dynamic forwarding</span> <code>-L / -D</code></label>
+      <label class="switch"><input type="checkbox" name="REMOTE_FORWARDING"><span data-zh="反向转发">Remote forwarding</span> <code>-R</code></label>
+      <label class="switch"><input type="checkbox" name="GATEWAY_PORTS"><span data-zh="允许反向端口监听外部接口">Allow remote forwards on external interfaces</span></label>
+      <p data-zh="开启最后一项后，客户端可将反向端口开放给其他设备。">This lets clients expose forwarded ports to other devices.</p>
     </section>
     <section>
-      <h2>连接限制</h2>
+      <h2 data-zh="连接限制">Connection limits</h2>
       <div class="grid">
-        <label>保活间隔（秒）<input type="number" name="KEEPALIVE" min="0" max="604800" required></label>
-        <label>空闲超时（秒）<input type="number" name="IDLE_TIMEOUT" min="0" max="604800" required></label>
+        <label><span data-zh="保活间隔（秒）">Keepalive (s)</span><input type="number" name="KEEPALIVE" min="0" max="604800" required></label>
+        <label><span data-zh="空闲超时（秒）">Idle timeout (s)</span><input type="number" name="IDLE_TIMEOUT" min="0" max="604800" required></label>
       </div>
-      <p>填 0 关闭对应计时器。</p>
-      <label>每次连接的认证尝试上限<input type="number" name="MAX_AUTH_TRIES" min="1" max="20" required></label>
-      <button type="submit" class="primary wide">保存并重启服务</button>
-      <button type="button" id="saveOnly" class="wide">仅保存</button>
-      <p>重启会断开现有 SSH 连接。仅保存时，新配置在下次启动服务时生效。</p>
+      <p data-zh="填 0 关闭对应计时器。">Set either timer to 0 to disable it.</p>
+      <label><span data-zh="每次连接的认证尝试上限">Maximum authentication attempts per connection</span><input type="number" name="MAX_AUTH_TRIES" min="1" max="20" required></label>
+      <button type="submit" class="primary wide" data-zh="保存并重启服务">Save and restart service</button>
+      <button type="button" id="saveOnly" class="wide" data-zh="仅保存">Save only</button>
+      <p data-zh="重启会断开现有 SSH 连接。仅保存时，新配置在下次启动服务时生效。">Restarting disconnects all SSH sessions. If you only save, changes take effect the next time the service starts.</p>
     </section>
   </form>
   <section>
-    <h2>授权公钥</h2>
+    <h2 data-zh="授权公钥">Authorized keys</h2>
     <div id="keys"></div>
-    <textarea id="publicKey" rows="3" placeholder="ssh-ed25519 AAAA… 设备名称" aria-label="OpenSSH 公钥" spellcheck="false"></textarea>
-    <button id="add">添加公钥</button>
-    <p>仅粘贴 .pub 文件中的一行。撤销公钥后，已登录的连接仍需手动断开。</p>
+    <textarea id="publicKey" rows="3" placeholder="ssh-ed25519 AAAA… device-name" aria-label="OpenSSH public key" spellcheck="false"></textarea>
+    <button id="add" data-zh="添加公钥">Add public key</button>
+    <p data-zh="仅粘贴 .pub 文件中的一行。撤销公钥后，已登录的连接仍需手动断开。">Paste one line from a .pub file. Revoking a key leaves existing sessions connected until you disconnect them.</p>
   </section>
   <section>
-    <h2>主机指纹</h2>
+    <h2 data-zh="主机指纹">Host key fingerprint</h2>
     <code id="fingerprint"></code>
-    <p>连接前请与客户端提示核对。更换主机密钥后请重启并重新核对。</p>
-    <button id="rotate" class="danger">更换主机密钥</button>
+    <p data-zh="连接前请与客户端提示核对。更换主机密钥后请重启并重新核对。">Compare this fingerprint with the one shown by your client before connecting. After replacing the host key, restart the service and verify it again.</p>
+    <button id="rotate" class="danger" data-zh="更换主机密钥">Replace host key</button>
   </section>
   <section>
-    <div class="row"><h2>最近日志</h2><button id="clear">清空</button></div>
+    <div class="row"><h2 data-zh="最近日志">Recent logs</h2><button id="clear" data-zh="清空">Clear</button></div>
     <pre id="log"></pre>
   </section>
 </main>

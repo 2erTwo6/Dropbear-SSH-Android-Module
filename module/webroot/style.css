@@ -50,3 +50,8 @@ details { padding-block: 8px; font-size: 14px }
 #keys article code { display: block; margin-top: 6px; color: var(--dim) }
 #keys button { flex-shrink: 0 }
 textarea { margin: 10px 0; resize: vertical }
+header { flex-wrap: wrap; margin-bottom: 12px }
+header h1 { margin: 4px auto 4px 0 }
+header button { padding-inline: 10px }
+.switch input,.switch code { flex-shrink: 0 }
+.grid label { display: flex; flex-direction: column; justify-content: space-between; min-width: 0 }
